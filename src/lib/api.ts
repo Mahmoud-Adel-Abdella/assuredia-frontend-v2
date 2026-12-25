@@ -3436,6 +3436,10 @@ export type CredentialView = {
   /** ISO timestamp of the last execution use, or null. */
   lastUsedAt: string | null
   useCount: number
+  /** Canonical origin this credential secret was bound to, or null until re-entered. */
+  targetOrigin?: string | null
+  /** Canonical origin from the current client base_url, or null if invalid/unset. */
+  baseUrlOrigin?: string | null
 }
 
 /** Body of POST /credentials. All fields required; the backend encrypts the password. */

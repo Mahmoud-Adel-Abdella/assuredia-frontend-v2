@@ -405,6 +405,7 @@ function CredentialRow({
         ? "settings.credentials.statusNeedsSetup"
         : "settings.credentials.statusInvalid"
   const isConfigured = credential.status === "CONFIGURED"
+  const requiresOriginRebind = !credential.targetOrigin || !credential.baseUrlOrigin || credential.targetOrigin !== credential.baseUrlOrigin
 
   const lastUsed = formatLastUsed(credential, locale)
 
@@ -510,6 +511,12 @@ function CredentialRow({
               </p>
             </div>
           </div>
+
+          {requiresOriginRebind && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12px] text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+              This credential is not bound to the current client base URL. Re-enter its password with Edit before using it; existing credentials are not bound automatically.
+            </div>
+          )}
 
           {/* Value protection notice (Figma copy kept) */}
           <div className="mt-4 flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-white/[0.03]">

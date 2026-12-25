@@ -496,6 +496,9 @@ async function main() {
           ENGINE_ENCRYPTION_KEY: encKey,
           DASHBOARD_ORIGINS: `${frontendOrigin},http://localhost:${frontendPort}`,
           ASSUREDIA_ARTIFACT_ROOT: artifactRoot,
+          // The live fixture is an explicit development/test loopback target.
+          ASSUREDIA_EGRESS_DEV_ALLOWLIST_ENABLED: "true",
+          ASSUREDIA_EGRESS_DEV_ALLOWLIST: `http://127.0.0.1:${sitePort}`,
           SERVER_PORT: String(backendPort),
           // Config sync (clients/config.json projection) must write into the
           // disposable workdir: keeps the source tree clean and prevents stale
