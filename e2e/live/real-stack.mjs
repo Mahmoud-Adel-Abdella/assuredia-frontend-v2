@@ -507,7 +507,7 @@ async function main() {
       },
       path.join(evidence, "backend.log"),
     )
-    if (!(await poll(`${backendUrl}/api/health`, 200, 60, 2000))) {
+    if (!(await poll(`${backendUrl}/healthz`, 200, 60, 2000))) {
       throw new Error("Backend health endpoint never returned 200")
     }
 
