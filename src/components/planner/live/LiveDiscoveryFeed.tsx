@@ -18,6 +18,8 @@ const STAGE_MESSAGE_KEYS: Record<string, string> = {
   elements_parsed: "pr10c.live.stage.elements_parsed",
   locators_start: "pr10c.live.stage.locators_start",
   locators_done: "pr10c.live.stage.locators_done",
+  signing_in: "pr10c.live.stage.signing_in",
+  authenticated_page: "pr10c.live.stage.authenticated_page",
   ui_discovery_warning: "pr10c.live.stage.ui_discovery_warning",
   api_probe_start: "pr10c.live.stage.api_probe_start",
   api_probe_done: "pr10c.live.stage.api_probe_done",
