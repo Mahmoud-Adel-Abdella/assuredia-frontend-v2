@@ -74,6 +74,27 @@ function actionButton(root: ParentNode, action: string): HTMLButtonElement | nul
   return root.querySelector<HTMLButtonElement>(`button[data-action="${action}"]`)
 }
 
+/** The structured Action / Expected-result rows the DRAFT editor renders. */
+function actionRows(root: ParentNode): HTMLElement[] {
+  return queryAll(root, '[data-testid^="action-row-"]')
+}
+function outcomeRows(root: ParentNode): HTMLElement[] {
+  return queryAll(root, '[data-testid^="outcome-row-"]')
+}
+function testid(root: ParentNode, id: string): HTMLElement {
+  const el = root.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  if (!el) throw new Error(`No element with data-testid="${id}"`)
+  return el
+}
+/** The open ConfirmDialog's primary (danger) button, or null when none is open. */
+function confirmActionButton(): HTMLButtonElement | null {
+  return document.querySelector<HTMLButtonElement>('[data-confirm-action="true"]')
+}
+/** The parsed definition currently in the source editor. */
+function editorDoc(root: ParentNode): { steps: unknown[]; expectedOutcomes: unknown[] } {
+  return JSON.parse(editor(root).value)
+}
+
 test("Test Definition detail, editor and lifecycle", async (t) => {
   let restore: (() => void) | null = null
   t.afterEach(() => {
@@ -132,7 +153,140 @@ test("Test Definition detail, editor and lifecycle", async (t) => {
     assert.ok(view.container.querySelector("#testdef-draft-error"))
   })
 
-  await t.test("10. A 409 on save reports the conflict and reloads from the server", async () => {
+  await t.test("9d. Deleting the first Action removes it and persists via the existing PUT", async () => {
+    const saved = { definitionId: DEFINITION_ID, versionId: VERSION_ID, versionNumber: 1, status: "DRAFT", versionLock: 2, updated: true }
+    const view = await renderDetail([
+      { match: PATHS.version, method: "PUT", json: saved },
+      ...baseRoutes("DRAFT"),
+    ])
+    restore = view.stub.restore
+
+    assert.equal(actionRows(view.container).length, 3, "three actions to begin with")
+
+    await click(testid(view.container, "delete-action-0"))
+    await click(confirmActionButton()!) // confirm the danger dialog
+    await flush(3)
+
+    const doc = editorDoc(view.container)
+    assert.equal(doc.steps.length, 2, "the deleted action is gone from the draft")
+    assert.equal((doc.steps[0] as { action: string }).action, "ui.fill", "the fill is now first")
+    assert.equal(doc.expectedOutcomes.length, 1, "expected results are untouched")
+
+    await click(button(view.container, "Save draft"))
+    await flush(5)
+
+    const put = view.stub.requests.find((r) => r.method === "PUT")
+    assert.ok(put, "the delete persists through the existing draft PUT")
+    const body = put.body as { sourceJson: string; versionLock: number; schemaVersion: string }
+    const sent = JSON.parse(body.sourceJson) as { steps: { action: string }[] }
+    assert.equal(sent.steps.length, 2)
+    assert.equal(sent.steps.some((s) => s.action === "ui.navigate"), false)
+    assert.equal(body.versionLock, 1, "the server's optimistic lock is reused")
+  })
+
+  await t.test("9e. Deleting a middle Action keeps the surrounding actions and renumbers", async () => {
+    const view = await renderDetail(baseRoutes("DRAFT"))
+    restore = view.stub.restore
+
+    await click(testid(view.container, "delete-action-1")) // the ui.fill
+    await click(confirmActionButton()!)
+    await flush(3)
+
+    const doc = editorDoc(view.container)
+    assert.deepEqual(
+      doc.steps.map((s) => (s as { action: string }).action),
+      ["ui.navigate", "ui.click"],
+    )
+    // Rows renumber from the array index: two rows remain, the first is the navigate.
+    assert.equal(actionRows(view.container).length, 2)
+    assert.match(textOf(testid(view.container, "action-row-0")), /1.*UI_NAVIGATE/)
+  })
+
+  await t.test("9f. Deleting the last Action leaves the earlier actions intact", async () => {
+    const view = await renderDetail(baseRoutes("DRAFT"))
+    restore = view.stub.restore
+
+    await click(testid(view.container, "delete-action-2")) // the ui.click
+    await click(confirmActionButton()!)
+    await flush(3)
+
+    const doc = editorDoc(view.container)
+    assert.deepEqual(
+      doc.steps.map((s) => (s as { action: string }).action),
+      ["ui.navigate", "ui.fill"],
+    )
+  })
+
+  await t.test("9g. Deleting an Expected result removes only the assertion, not any Action", async () => {
+    const view = await renderDetail(baseRoutes("DRAFT"))
+    restore = view.stub.restore
+
+    assert.equal(outcomeRows(view.container).length, 1)
+
+    await click(testid(view.container, "delete-outcome-0"))
+    await click(confirmActionButton()!)
+    await flush(3)
+
+    const doc = editorDoc(view.container)
+    assert.equal(doc.steps.length, 3, "every Action survives an Expected-result deletion")
+    assert.equal(doc.expectedOutcomes.length, 0, "only the expected result was removed")
+  })
+
+  await t.test("9h. Cancelling a delete leaves the draft unchanged", async () => {
+    const view = await renderDetail(baseRoutes("DRAFT"))
+    restore = view.stub.restore
+
+    await click(testid(view.container, "delete-action-0"))
+    const dialog = document.querySelector('[role="dialog"]')
+    assert.ok(dialog, "the confirmation dialog opens")
+    await click(dialog!.querySelector("button")!) // the first button is Cancel
+    await flush(3)
+
+    assert.equal(document.querySelector('[role="dialog"]'), null, "the dialog closes")
+    assert.equal(editorDoc(view.container).steps.length, 3, "nothing was deleted")
+    assert.equal(view.stub.requests.filter((r) => r.method === "PUT").length, 0)
+  })
+
+  await t.test("9i. A failed save keeps the deleted state and surfaces the error", async () => {
+    const view = await renderDetail([
+      { match: PATHS.version, method: "PUT", networkError: true },
+      ...baseRoutes("DRAFT"),
+    ])
+    restore = view.stub.restore
+
+    await click(testid(view.container, "delete-action-0"))
+    await click(confirmActionButton()!)
+    await flush(3)
+    await click(button(view.container, "Save draft"))
+    await flush(5)
+
+    assert.ok(
+      view.stub.requests.some((r) => r.method === "PUT"),
+      "the save was attempted",
+    )
+    assert.match(textOf(document.body), /Could not save the draft/)
+    assert.equal(editorDoc(view.container).steps.length, 2, "the local deletion is preserved after a failed save")
+  })
+
+  await t.test("9j. A READY (active) version exposes no delete controls", async () => {
+    const view = await renderDetail(baseRoutes("READY"))
+    restore = view.stub.restore
+
+    assert.equal(editor(view.container).readOnly, true, "content is read-only once out of DRAFT")
+    assert.equal(actionRows(view.container).length, 0, "no structured Action rows for a non-DRAFT version")
+    assert.equal(
+      queryAll(view.container, '[data-testid^="delete-action-"]').length,
+      0,
+      "no per-Action delete controls on a READY/active version",
+    )
+    assert.equal(
+      queryAll(view.container, '[data-testid^="delete-outcome-"]').length,
+      0,
+      "no per-Expected-result delete controls on a READY/active version",
+    )
+  })
+
+  await t.test("10. A 409 on save preserves local edits until the user explicitly reloads", async () => {
     const view = await renderDetail([
       {
         match: PATHS.version,
@@ -150,10 +304,15 @@ test("Test Definition detail, editor and lifecycle", async (t) => {
     await flush(6)
 
     assert.match(textOf(document.body), /cannot be edited/)
-    assert.ok(
-      view.stub.requests.filter((r) => r.method === "GET").length > getsBefore,
-      "a stale-state conflict must re-read the server rather than guess",
+    assert.match(editor(view.container).value, /Changed/)
+    assert.equal(
+      view.stub.requests.filter((r) => r.method === "GET").length,
+      getsBefore,
+      "a conflict must not overwrite the local draft automatically",
     )
+    await click(button(view.container, "Reload latest"))
+    await flush(5)
+    assert.ok(view.stub.requests.filter((r) => r.method === "GET").length > getsBefore)
   })
 
   await t.test("11. Validate reports the engine's report and the new status", async () => {

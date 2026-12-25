@@ -734,13 +734,28 @@ function AppInner() {
   )
 }
 
+const TestPlanCanvasPreview = import.meta.env.DEV
+  ? React.lazy(() => import("./components/test-plan-canvas/TestPlanCanvasPreview"))
+  : null
+
 export default function App() {
+  const showCanvasPreview =
+    import.meta.env.DEV &&
+    TestPlanCanvasPreview !== null &&
+    typeof window !== "undefined" &&
+    window.location.hash === "#test-plan-canvas-preview"
   return (
     <LanguageProvider>
       <ToastProvider>
-        <AuthProvider>
-          <AppInner />
-        </AuthProvider>
+        {showCanvasPreview && TestPlanCanvasPreview ? (
+          <React.Suspense fallback={<Spinner />}>
+            <TestPlanCanvasPreview />
+          </React.Suspense>
+        ) : (
+          <AuthProvider>
+            <AppInner />
+          </AuthProvider>
+        )}
       </ToastProvider>
     </LanguageProvider>
   )

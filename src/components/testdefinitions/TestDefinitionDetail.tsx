@@ -5,6 +5,8 @@ import {
   apiActivateTestDefinitionVersion,
   apiApproveTestDefinitionVersion,
   apiArchiveTestDefinitionVersion,
+  apiArchiveTestDefinition,
+  apiDeleteTestDefinition,
   apiCreateTestDefinitionVersion,
   apiEditTestDefinitionDraft,
   apiExecuteTestDefinitionProving,
@@ -37,6 +39,12 @@ import {
   resolveSaveSchemaVersion,
   validateDefinitionSource,
 } from "../../lib/testDefinitionSchema"
+import { TestPlanCanvas, type SaveState } from "../test-plan-canvas"
+import {
+  applyCanvasPatch,
+  canvasIssues,
+  canvasPlanFromSource,
+} from "./testPlanCanvasAdapter"
 import { ConfirmDialog } from "./ConfirmDialog"
 import { AddToFlowModal } from "./AddToFlowModal"
 import { ScheduleDefinitionModal } from "./ScheduleDefinitionModal"
@@ -54,10 +62,10 @@ import {
 } from "./shared"
 
 /** Which lifecycle step is currently on the wire; only one may be. */
-type PendingAction = LifecycleAction | "save" | null
+type PendingAction = LifecycleAction | "save" | "deleteDraft" | "archiveTest" | null
 
 /** The sensitive steps that require an explicit confirmation. */
-type ConfirmTarget = "approve" | "proving" | "archive" | "leave"
+type ConfirmTarget = "approve" | "proving" | "archive" | "deleteDraft" | "archiveTest" | "leave"
 
 function parseStoredReport(
   json: string | null,
@@ -75,6 +83,50 @@ function parseStoredReport(
     }
   } catch {
     return null
+  }
+}
+
+/** Customer-facing opcode label, e.g. "ui.fill" → "UI_FILL". */
+function opcodeLabel(action: unknown): string {
+  return typeof action === "string" && action.trim() !== ""
+    ? action.trim().toUpperCase().replace(/\./g, "_")
+    : "STEP"
+}
+
+/**
+ * A short, human hint describing a step's target for the structured row. It
+ * never surfaces a fill's input value (which may be a literal credential); the
+ * full source stays in the JSON editor below, so this exposes nothing new.
+ */
+function stepDetail(step: unknown): string {
+  if (typeof step !== "object" || step === null) return ""
+  const s = step as Record<string, unknown>
+  if (typeof s.name === "string" && s.name.trim() !== "") return s.name.trim()
+  if (typeof s.url === "string" && s.url.trim() !== "") return s.url.trim()
+  const loc = s.locator
+  if (typeof loc === "object" && loc !== null) {
+    const l = loc as Record<string, unknown>
+    for (const key of ["name", "value", "role", "testId"]) {
+      const v = l[key]
+      if (typeof v === "string" && v.trim() !== "") return v.trim()
+    }
+  }
+  if (typeof s.expected === "string" && s.expected.trim() !== "") return s.expected.trim()
+  return ""
+}
+
+/** The draft's steps/outcomes when it parses to an object; null otherwise. */
+function readDraftStructure(
+  draft: string,
+): { steps: unknown[]; outcomes: unknown[] } | null {
+  const parsed = parseDefinitionSource(draft)
+  if (!parsed.ok || typeof parsed.value !== "object" || parsed.value === null) {
+    return null
+  }
+  const doc = parsed.value as Record<string, unknown>
+  return {
+    steps: Array.isArray(doc.steps) ? doc.steps : [],
+    outcomes: Array.isArray(doc.expectedOutcomes) ? doc.expectedOutcomes : [],
   }
 }
 
@@ -114,8 +166,16 @@ export function TestDefinitionDetail({
 
   const [draft, setDraft] = useState("")
   const [draftError, setDraftError] = useState<string | null>(null)
+  const [canvasSelectedStepId, setCanvasSelectedStepId] = useState<string | null>(null)
+  const [canvasSaveState, setCanvasSaveState] = useState<SaveState>("idle")
+  const [canvasSaveError, setCanvasSaveError] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingAction>(null)
   const [confirm, setConfirm] = useState<ConfirmTarget | null>(null)
+  /* Which structured item (an Action step or an Expected result) a delete
+     confirmation is currently open for; null when no confirmation is showing. */
+  const [deleteTarget, setDeleteTarget] = useState<
+    { kind: "step" | "outcome"; index: number } | null
+  >(null)
   /* Scheduling is not a lifecycle step: it opens its own dialog and changes
      nothing about the version on screen. */
   const [scheduleOpen, setScheduleOpen] = useState(false)
@@ -132,8 +192,32 @@ export function TestDefinitionDetail({
   const idempotencyRef = useRef(new IdempotencyRegistry())
   const definitionRequestRef = useRef(0)
   const versionRequestRef = useRef(0)
+  const sourceEditorRef = useRef<HTMLDivElement>(null)
 
   const dirty = version !== null && draft !== version.sourceJson
+
+  /* The parsed Action/Expected-result lists backing the structured editor; null
+     while the draft is not a JSON object (the JSON editor handles that case). */
+  const structure = useMemo(() => readDraftStructure(draft), [draft])
+  const canvasPlan = useMemo(
+    () => canvasPlanFromSource(draft, definition?.name ?? "Test definition", version ? `v${version.versionNumber}` : undefined),
+    [definition?.name, draft, version],
+  )
+  const localCanvasValidation = useMemo(() => validateDefinitionSource(draft), [draft])
+  const canvasValidationIssues = useMemo(
+    () => canvasIssues([...(localCanvasValidation.errors ?? []), ...(engineReport?.errors ?? [])]),
+    [engineReport?.errors, localCanvasValidation.errors],
+  )
+
+  useEffect(() => {
+    if (!canvasPlan?.plan.steps.length) {
+      setCanvasSelectedStepId(null)
+      return
+    }
+    if (!canvasPlan.plan.steps.some((step) => step.id === canvasSelectedStepId)) {
+      setCanvasSelectedStepId(canvasPlan.plan.steps[0].id)
+    }
+  }, [canvasPlan, canvasSelectedStepId])
 
   /* ---- Loading ------------------------------------------------------ */
 
@@ -195,6 +279,8 @@ export function TestDefinitionDetail({
         setVersion(loaded)
         setDraft(loaded.sourceJson)
         setDraftError(null)
+        setCanvasSaveState("idle")
+        setCanvasSaveError(null)
         setEngineReport(parseStoredReport(loaded.validationReportJson))
         setVersionLoading(false)
       })
@@ -249,6 +335,27 @@ export function TestDefinitionDetail({
   const editable =
     version !== null &&
     isContentEditable(version.status, definition?.isArchived ?? false)
+  const approveAvailability = availabilityOf(availability, "approve")
+  const canvasLifecycle = {
+    label: version ? t(`testdef.status.${version.status.toLowerCase()}`) : t("testdef.reason.loading"),
+    tone: version?.status === "READY" ? "success" as const : version?.status === "VALIDATED" ? "info" as const : version?.status === "ARCHIVED" ? "neutral" as const : "warning" as const,
+    editable,
+    canConfirm: approveAvailability.enabled,
+    confirmLabel: t("testdef.action.approve"),
+    confirmUnavailableReason: approveAvailability.reason ?? t("testdef.reason.loading"),
+  }
+  const canvasLoadState = versionLoading
+    ? "loading" as const
+    : !canvasPlan
+      ? "unavailable" as const
+      : canvasPlan.plan.steps.length === 0
+        ? "empty" as const
+        : "ready" as const
+  const canvasValidationState = pending === "validate"
+    ? "validating" as const
+    : engineReport
+      ? engineReport.valid ? "valid" as const : "invalid" as const
+      : localCanvasValidation.valid ? "idle" as const : "invalid" as const
 
   /* ---- Shared failure handling -------------------------------------- */
 
@@ -335,6 +442,8 @@ export function TestDefinitionDetail({
       return
     }
     setDraftError(null)
+    setCanvasSaveState("saving")
+    setCanvasSaveError(null)
     setPending("save")
     try {
       await apiEditTestDefinitionDraft(clientId, definitionId, version.id, {
@@ -348,8 +457,22 @@ export function TestDefinitionDetail({
         variant: "success",
       })
       await refreshFromServer()
+      setCanvasSaveState("saved")
     } catch (err) {
-      handleFailure(err, t("testdef.detail.saveFailedTitle"))
+      const failure = mapTestDefinitionFailure(err)
+      if (failure.kind === "unauthenticated") {
+        onUnauthorized()
+        return
+      }
+      // A failed save must never reload the draft automatically: the edited
+      // source remains available for retry, copy, or an explicit reload.
+      setCanvasSaveState("failed")
+      setCanvasSaveError(failure.message)
+      toast({
+        title: t("testdef.detail.saveFailedTitle"),
+        description: failure.message,
+        variant: "error",
+      })
     } finally {
       setPending(null)
     }
@@ -364,6 +487,58 @@ export function TestDefinitionDetail({
     setDraft(formatted)
     setDraftError(null)
   }
+
+  function handleCanvasChange(stepId: string, patch: Parameters<typeof applyCanvasPatch>[3]) {
+    if (!canvasPlan) return
+    const next = applyCanvasPatch(draft, canvasPlan.refs, stepId, patch)
+    if (next === null) return
+    setDraft(next)
+    setDraftError(null)
+    setCanvasSaveState("idle")
+    setCanvasSaveError(null)
+  }
+
+  function discardCanvasChanges() {
+    if (!version) return
+    setDraft(version.sourceJson)
+    setDraftError(null)
+    setCanvasSaveState("idle")
+    setCanvasSaveError(null)
+  }
+
+  function openSourceEditor() {
+    sourceEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    document.getElementById("testdef-source-editor")?.focus()
+  }
+
+  /* ---- Structured per-item deletion (DRAFT only) --------------------- */
+
+  /* Deleting an Action or Expected result is an ordinary local edit to the
+     draft source: it removes one array entry, re-serializes, and leaves the
+     existing dirty/Save machinery to persist it through the same PUT. It never
+     mutates a non-DRAFT version, because the controls that call it only render
+     while `editable` is true. */
+  function handleDeleteItem() {
+    if (!deleteTarget) return
+    const parsed = parseDefinitionSource(draft)
+    if (!parsed.ok || typeof parsed.value !== "object" || parsed.value === null) {
+      setDeleteTarget(null)
+      return
+    }
+    const doc = parsed.value as Record<string, unknown>
+    const key = deleteTarget.kind === "step" ? "steps" : "expectedOutcomes"
+    const current = Array.isArray(doc[key]) ? [...(doc[key] as unknown[])] : []
+    if (deleteTarget.index < 0 || deleteTarget.index >= current.length) {
+      setDeleteTarget(null)
+      return
+    }
+    current.splice(deleteTarget.index, 1)
+    doc[key] = current
+    setDraft(`${JSON.stringify(doc, null, 2)}\n`)
+    setDraftError(null)
+    setDeleteTarget(null)
+  }
+
 
   /* ---- Lifecycle transitions ---------------------------------------- */
 
@@ -473,6 +648,57 @@ export function TestDefinitionDetail({
       await refreshFromServer()
     } catch (err) {
       handleFailure(err, t("testdef.activated.failedTitle"))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  /**
+   * Permanently deletes a Draft (a test never activated and not archived). The backend
+   * enforces the lifecycle guard; an Active/Archived test is refused with a 409 that
+   * surfaces here as a toast, leaving the item intact. On success we leave the detail
+   * view and refresh the list.
+   */
+  async function handleDeleteDraft() {
+    if (pending) return
+    setPending("deleteDraft")
+    try {
+      await apiDeleteTestDefinition(clientId, definitionId)
+      toast({
+        title: t("testdef.deleted.title"),
+        description: t("testdef.deleted.desc"),
+        variant: "success",
+      })
+      setConfirm(null)
+      onChanged?.()
+      onBack()
+    } catch (err) {
+      handleFailure(err, t("testdef.deleted.failedTitle"))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  /**
+   * Archives an ACTIVE test (aggregate-level): removes it from Active Tests while
+   * preserving versions, run history and evidence. The backend rejects a Draft or an
+   * already-archived test (409). On success we leave the detail view and refresh.
+   */
+  async function handleArchiveTest() {
+    if (pending) return
+    setPending("archiveTest")
+    try {
+      await apiArchiveTestDefinition(clientId, definitionId)
+      toast({
+        title: t("testdef.archivedTest.title"),
+        description: t("testdef.archivedTest.desc"),
+        variant: "success",
+      })
+      setConfirm(null)
+      onChanged?.()
+      onBack()
+    } catch (err) {
+      handleFailure(err, t("testdef.archivedTest.failedTitle"))
     } finally {
       setPending(null)
     }
@@ -737,6 +963,35 @@ export function TestDefinitionDetail({
               {t("testdef.action.addToFlow")}
             </Button>
           )}
+          {/* Delete Draft: only a test that has never been activated and is not
+              archived can be permanently deleted. Active tests are archived instead
+              (the backend also enforces this). */}
+          {!definition.isArchived && definition.activatedAt == null && (
+            <Button
+              variant="danger"
+              size="sm"
+              data-action="deleteDraft"
+              disabled={busy}
+              loading={pending === "deleteDraft"}
+              onClick={() => setConfirm("deleteDraft")}
+            >
+              {t("testdef.action.deleteDraft")}
+            </Button>
+          )}
+          {/* Archive test: an ACTIVE test is removed from Active Tests (not deleted);
+              versions, run history and evidence are preserved. */}
+          {!definition.isArchived && definition.activatedAt != null && (
+            <Button
+              variant="danger"
+              size="sm"
+              data-action="archiveTest"
+              disabled={busy}
+              loading={pending === "archiveTest"}
+              onClick={() => setConfirm("archiveTest")}
+            >
+              {t("testdef.action.archiveTest")}
+            </Button>
+          )}
         </div>
         {availability
           .filter(
@@ -886,7 +1141,139 @@ export function TestDefinitionDetail({
           </p>
         </Card>
       ) : (
-        <Card className="p-5">
+        <>
+          <TestPlanCanvas
+            loadState={canvasLoadState}
+            plan={canvasPlan?.plan ?? null}
+            lifecycle={canvasLifecycle}
+            selectedStepId={canvasSelectedStepId}
+            onSelectStep={setCanvasSelectedStepId}
+            hasUnsavedChanges={dirty}
+            saveState={canvasSaveState}
+            saveErrorMessage={canvasSaveError ?? undefined}
+            validationState={canvasValidationState}
+            issues={canvasValidationIssues}
+            onChangeStep={handleCanvasChange}
+            onValidate={() => void runSimpleAction("validate")}
+            onSaveDraft={() => void handleSave()}
+            onDiscardChanges={discardCanvasChanges}
+            onConfirmPlan={() => setConfirm("approve")}
+            onRetryLoad={() => setReloadKey((key) => key + 1)}
+            onReloadLatest={() => {
+              setCanvasSaveState("idle")
+              setCanvasSaveError(null)
+              void refreshFromServer()
+            }}
+            onOpenJson={openSourceEditor}
+            onDismissSaveFeedback={() => {
+              setCanvasSaveState("idle")
+              setCanvasSaveError(null)
+            }}
+            locale={locale === "ar" ? "ar" : "en"}
+          />
+          {editable && structure && (
+            <Card className="p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <SectionHeading>
+                  {t("testdef.detail.actionsHeading")}
+                </SectionHeading>
+              </div>
+              <p className="mb-3 text-[11px] text-slate-400">
+                {t("testdef.detail.structuredHint")}
+              </p>
+              {structure.steps.length === 0 ? (
+                <p className="text-[13px] text-slate-400">
+                  {t("testdef.detail.noActions")}
+                </p>
+              ) : (
+                <ol className="space-y-1.5">
+                  {structure.steps.map((step, index) => (
+                    <li
+                      key={`step-${index}`}
+                      data-testid={`action-row-${index}`}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-surface px-3 py-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 text-[12px] font-semibold tabular-nums text-slate-400">
+                          {index + 1}
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                          {opcodeLabel((step as Record<string, unknown>)?.action)}
+                        </span>
+                        <span className="truncate text-[13px] text-slate-600">
+                          {stepDetail(step)}
+                        </span>
+                      </div>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        data-testid={`delete-action-${index}`}
+                        aria-label={t("testdef.detail.deleteActionAria", {
+                          n: index + 1,
+                        })}
+                        onClick={() =>
+                          setDeleteTarget({ kind: "step", index })
+                        }
+                      >
+                        {t("testdef.detail.deleteItem")}
+                      </Button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              <div className="mt-5 pb-1">
+                <SectionHeading>
+                  {t("testdef.detail.expectedResultsHeading")}
+                </SectionHeading>
+              </div>
+              {structure.outcomes.length === 0 ? (
+                <p className="text-[13px] text-slate-400">
+                  {t("testdef.detail.noExpectedResults")}
+                </p>
+              ) : (
+                <ol className="space-y-1.5">
+                  {structure.outcomes.map((outcome, index) => (
+                    <li
+                      key={`outcome-${index}`}
+                      data-testid={`outcome-row-${index}`}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-surface px-3 py-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 text-[12px] font-semibold tabular-nums text-slate-400">
+                          {index + 1}
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                          {opcodeLabel(
+                            (outcome as Record<string, unknown>)?.action,
+                          )}
+                        </span>
+                        <span className="truncate text-[13px] text-slate-600">
+                          {stepDetail(outcome)}
+                        </span>
+                      </div>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        data-testid={`delete-outcome-${index}`}
+                        aria-label={t("testdef.detail.deleteOutcomeAria", {
+                          n: index + 1,
+                        })}
+                        onClick={() =>
+                          setDeleteTarget({ kind: "outcome", index })
+                        }
+                      >
+                        {t("testdef.detail.deleteItem")}
+                      </Button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Card>
+          )}
+
+          <div ref={sourceEditorRef}>
+          <Card className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SectionHeading>{t("testdef.detail.source")}</SectionHeading>
             {editable && (
@@ -958,6 +1345,8 @@ export function TestDefinitionDetail({
             )
           )}
         </Card>
+        </div>
+        </>
       )}
 
       {/* Validation: the local pre-check while editing, and the engine's report. */}
@@ -1041,6 +1430,34 @@ export function TestDefinitionDetail({
       />
 
       <ConfirmDialog
+        open={confirm === "deleteDraft"}
+        tone="danger"
+        title={t("testdef.confirm.deleteDraftTitle")}
+        description={t("testdef.confirm.deleteDraftDesc", {
+          name: definition.name,
+        })}
+        confirmLabel={t("testdef.action.deleteDraft")}
+        busyLabel={t("testdef.action.deletingDraft")}
+        busy={pending === "deleteDraft"}
+        onConfirm={() => void handleDeleteDraft()}
+        onCancel={() => setConfirm(null)}
+      />
+
+      <ConfirmDialog
+        open={confirm === "archiveTest"}
+        tone="danger"
+        title={t("testdef.confirm.archiveTestTitle")}
+        description={t("testdef.confirm.archiveTestDesc", {
+          name: definition.name,
+        })}
+        confirmLabel={t("testdef.action.archiveTest")}
+        busyLabel={t("testdef.action.archivingTest")}
+        busy={pending === "archiveTest"}
+        onConfirm={() => void handleArchiveTest()}
+        onCancel={() => setConfirm(null)}
+      />
+
+      <ConfirmDialog
         open={confirm === "leave"}
         tone="danger"
         title={t("testdef.detail.unsavedTitle")}
@@ -1053,6 +1470,24 @@ export function TestDefinitionDetail({
           onBack()
         }}
         onCancel={() => setConfirm(null)}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        tone="danger"
+        title={t(
+          deleteTarget?.kind === "outcome"
+            ? "testdef.confirm.deleteOutcomeTitle"
+            : "testdef.confirm.deleteActionTitle",
+        )}
+        description={t(
+          deleteTarget?.kind === "outcome"
+            ? "testdef.confirm.deleteOutcomeDesc"
+            : "testdef.confirm.deleteActionDesc",
+        )}
+        confirmLabel={t("testdef.detail.deleteItem")}
+        onConfirm={handleDeleteItem}
+        onCancel={() => setDeleteTarget(null)}
       />
 
       {/* Scheduling is independent of the version on screen: the engine resolves
