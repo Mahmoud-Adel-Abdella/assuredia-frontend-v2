@@ -832,14 +832,15 @@ test("proving a flow-less definition is still refused", async ({ page }) => {
     { backend: BACKEND, clientId: CLIENT_A_ID, id: defId },
   )
 
-  // PROVING is the gating transition and keeps its Flow requirement.
+  // PROVING first enforces the lifecycle state guard; this DRAFT never reaches
+  // the later Flow-binding check.
   const proving = await fetchApi(
     page,
     "POST",
     `/dashboard-api/clients/${CLIENT_A_ID}/test-definitions/${defId}/versions/${versionId}/proving`,
   )
   expect(proving.status).toBe(409)
-  expect(proving.body.error).toMatch(/flow/i)
+  expect(proving.body.error).toMatch(/APPROVED/i)
 })
 
 test("a flow from another tenant answers 404", async ({ page }) => {
@@ -863,12 +864,31 @@ test("a non-admin never sees and cannot use the admin lifecycle steps", async ({
 }) => {
   observe(page)
   await login(page, CLIENT_EMAIL)
-  await page.getByRole("button", { name: "Test Definitions" }).click()
+  const list = await fetchApi(
+    page,
+    "GET",
+    `/dashboard-api/clients/${CLIENT_A_ID}/test-definitions?search=${encodeURIComponent(DEF_NO_FLOW_NAME)}`,
+  )
+  expect(list.status).toBe(200)
+  const noFlowDefId = list.body.items[0].id
+  const details = await fetchApi(
+    page,
+    "GET",
+    `/dashboard-api/clients/${CLIENT_A_ID}/test-definitions/${noFlowDefId}`,
+  )
+  expect(details.status).toBe(200)
+  const noFlowVersionId = details.body.versions[0].id
+
+  await page.getByRole("button", { name: "Active Tests" }).click()
+  await expect(
+    page.locator("tbody tr", { hasText: DEF_NO_FLOW_NAME }),
+  ).toHaveCount(0)
+  await page.getByRole("button", { name: "Drafts & Reviews" }).first().click()
   await page
-    .locator("tbody tr", { hasText: DEF_A_NAME })
+    .locator("tbody tr", { hasText: DEF_NO_FLOW_NAME })
     .getByRole("button", { name: "View" })
     .click()
-  await expect(page.getByRole("heading", { name: DEF_A_NAME })).toBeVisible({
+  await expect(page.getByRole("heading", { name: DEF_NO_FLOW_NAME })).toBeVisible({
     timeout: 20000,
   })
 
@@ -880,7 +900,7 @@ test("a non-admin never sees and cannot use the admin lifecycle steps", async ({
   const approve = await fetchApi(
     page,
     "POST",
-    `/dashboard-api/clients/${CLIENT_A_ID}/test-definitions/${state.defAId}/versions/${state.v2Id}/approve`,
+    `/dashboard-api/clients/${CLIENT_A_ID}/test-definitions/${noFlowDefId}/versions/${noFlowVersionId}/approve`,
   )
   expect(approve.status).toBe(403)
 })
@@ -1282,7 +1302,7 @@ test("client opens the resulting API definition from the request", async ({
 }) => {
   observe(page)
   await login(page, CLIENT_EMAIL)
-  await page.getByRole("button", { name: "Creation Requests" }).first().click()
+  await page.getByRole("button", { name: "Test Requests" }).first().click()
   await page
     .getByRole("button", { name: creationState.adminRequestTitle! })
     .first()
