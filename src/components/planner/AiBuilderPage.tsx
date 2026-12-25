@@ -10,7 +10,6 @@ import {
   IconFork,
   IconLock,
   IconChevronDown,
-  IconRecord,
   IconSparkle,
   IconUpload,
 } from "./AiIcons"
@@ -584,10 +583,10 @@ export function AiBuilderPage({
 
           <div className="mb-6 mt-6 grid gap-3 sm:grid-cols-2">
             <OtherWayCard
-              icon={<IconRecord className="h-5 w-5" />}
-              title={t("pr10c.other.recordTitle")}
-              description={t("pr10c.other.recordDescription")}
-              cta={t("pr10c.other.recordCta")}
+              icon={<IconSparkle className="h-5 w-5" />}
+              title={t("pr10c.other.agentTitle")}
+              description={t("pr10c.other.agentDescription")}
+              cta={t("pr10c.other.agentCta")}
               comingSoon
             />
             <OtherWayCard

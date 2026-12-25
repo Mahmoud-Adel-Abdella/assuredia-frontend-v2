@@ -686,8 +686,7 @@ export function TestCreationWizard({
           </div>
           <div className="grid gap-2 opacity-60" aria-label="Future methods">
             {[
-              "AI Description",
-              "Browser Recorder",
+              "Browser Agent Workspace",
               "OpenAPI / Postman / HAR import",
             ].map((label) => (
               <div

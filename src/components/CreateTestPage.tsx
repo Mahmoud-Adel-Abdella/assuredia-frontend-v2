@@ -17,8 +17,10 @@ type CreateTestPageProps = {
 /**
  * Create Test is intentionally an AI-first entry point (PR10C D-1): the
  * customer describes what they want to verify and the AI Test Builder chooses
- * which discovery capability to invoke internally. Legacy DiscoveryFlow stays
- * in the codebase for PR10E, but is not a customer-selected method here.
+ * which discovery capability to invoke internally. The bounded DiscoveryFlow
+ * stays internal and is not a customer-selected method; the Browser Agent will
+ * reuse this controlled discovery boundary rather than add an unrestricted
+ * recorder flow.
  */
 export function CreateTestPage({
   clientId,

@@ -103,7 +103,7 @@ function useInView(threshold = 0.12) {
 /* Data                                                                */
 /* ------------------------------------------------------------------ */
 const features = [
-  { Icon: IconBrain, title: "AI-Powered Insights", description: "Smart analysis and self-healing capabilities to keep your tests resilient and up to date." },
+  { Icon: IconBrain, title: "AI-Powered Insights", description: "Smart failure analysis and actionable insights to help your team keep tests reliable." },
   { Icon: IconLineChart, title: "24/7 Monitoring", description: "Round-the-clock monitoring across all environments to ensure system stability." },
   { Icon: IconSend, title: "Instant Notifications", description: "Real-time alerts via Telegram with rich details and screenshots for faster response." },
   { Icon: IconCloud, title: "Scalable & Reliable", description: "Built with Docker and AWS for high availability, scalability, and performance." },

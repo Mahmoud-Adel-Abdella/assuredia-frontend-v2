@@ -4962,7 +4962,7 @@ const dict: Record<string, Entry> = {
     ar: "بعض التفاصيل تحتاج إلى مراجعة",
   },
 
-  /* PR10E internal-only aliases retained for DiscoveryFlow. The flow is not
+  /* Internal discovery aliases retained for DiscoveryFlow. The flow is not
    * mounted in the customer Create Test path; do not reuse these in customer UI. */
   "pr10b.discovery.title": { en: "Discovery", ar: "الاستكشاف" },
   "pr10b.discovery.results": { en: "Discovery Results", ar: "نتائج الاستكشاف" },
@@ -5101,8 +5101,8 @@ const dict: Record<string, Entry> = {
     en: "Create Another Test",
     ar: "إنشاء اختبار آخر",
   },
-  /* PR10E internal dictionary: DiscoveryFlow is retained for the future
-   * recorder/internal capability and is intentionally not customer-mounted.
+  /* Internal dictionary: DiscoveryFlow is retained for controlled discovery
+   * and is intentionally not customer-mounted.
    * Keep these translations available for that internal flow; do not reuse them
    * in the current AI-first Create Test UI. */
   "pr10b.discovery.noOrigin": {
@@ -5220,8 +5220,8 @@ const dict: Record<string, Entry> = {
     ar: "رؤى مدعومة بالذكاء الاصطناعي",
   },
   "landing.feature.ai.desc": {
-    en: "Smart analysis and self-healing capabilities to keep your tests resilient and up to date.",
-    ar: "تحليل ذكي وقدرات إصلاح ذاتي للحفاظ على اختباراتك مرنة ومحدّثة.",
+    en: "Smart failure analysis and actionable insights to help your team keep tests reliable.",
+    ar: "تحليل ذكي لفشل الاختبارات ورؤى عملية تساعد فريقك في الحفاظ على موثوقيتها.",
   },
   "landing.feature.monitoring.title": {
     en: "24/7 Monitoring",
@@ -5636,12 +5636,15 @@ const dict: Record<string, Entry> = {
     en: "Something went wrong. Please try again.",
     ar: "حدث خطأ ما. يرجى المحاولة مجددًا.",
   },
-  "pr10c.other.recordTitle": { en: "Record a Journey", ar: "تسجيل رحلة" },
-  "pr10c.other.recordDescription": {
-    en: "Interact with your application while Assuredia records the journey.",
-    ar: "تفاعل مع تطبيقك بينما تسجل Assuredia الرحلة.",
+  "pr10c.other.agentTitle": {
+    en: "Browser Agent Workspace",
+    ar: "مساحة عمل وكيل المتصفح",
   },
-  "pr10c.other.recordCta": { en: "Start Recording", ar: "بدء التسجيل" },
+  "pr10c.other.agentDescription": {
+    en: "Review the plan while Assuredia explores the journey within controlled browser boundaries.",
+    ar: "راجع الخطة بينما يستكشف Assuredia الرحلة ضمن حدود متصفح محكومة.",
+  },
+  "pr10c.other.agentCta": { en: "Open workspace", ar: "فتح مساحة العمل" },
   "pr10c.other.importTitle": {
     en: "Import API Specification",
     ar: "استيراد مواصفات API",
