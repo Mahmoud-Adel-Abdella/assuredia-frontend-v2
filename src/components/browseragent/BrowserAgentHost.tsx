@@ -8,6 +8,8 @@ import {
   apiGetBrowserAgentRun,
   apiStartBrowserAgent,
   BrowserAgentApiError,
+  forgetBrowserAgentRun,
+  rememberBrowserAgentRun,
   type BrowserAgentRun,
   type BrowserAgentRunEvent,
 } from "../../lib/browserAgent"
@@ -20,16 +22,20 @@ export default function BrowserAgentHost({
   clientId,
   onUnauthorized,
   startRequest,
+  initialRunId = null,
 }: {
   clientId: number
   onUnauthorized: () => void
   startRequest?: BrowserAgentStartRequest
+  initialRunId?: string | null
 }) {
   const { lang } = useLang()
   const [targetUrl, setTargetUrl] = useState("")
   const [intent, setIntent] = useState("")
-  const [runId, setRunId] = useState<string | null>(null)
-  const [state, setState] = useState<BrowserAgentState>({ status: "idle" })
+  const [runId, setRunId] = useState<string | null>(initialRunId)
+  const [state, setState] = useState<BrowserAgentState>(initialRunId
+    ? { status: "reconnecting", steps: [], actionsUsed: 0, elapsedSeconds: 0 }
+    : { status: "idle" })
   const cancelInFlight = useRef(false)
   const startedRequestId = useRef<number | null>(null)
 
@@ -54,7 +60,9 @@ export default function BrowserAgentHost({
 
   const acceptRun = useCallback((run: BrowserAgentRun) => {
     const snapshot = makeSnapshot(run.events, run.actionCount, lang)
+    setIntent(run.intent)
     if (run.state === "DRAFT" && run.draft) {
+      forgetBrowserAgentRun(clientId, run.runId)
       setState({
         status: "draft",
         ...snapshot,
@@ -81,17 +89,19 @@ export default function BrowserAgentHost({
       return
     }
     if (run.state === "BLOCKED") {
+      forgetBrowserAgentRun(clientId, run.runId)
       setState({ status: "blocked", ...snapshot, reason: blockedReason(run.blockedCode, lang) })
       setRunId(null)
       return
     }
     if (run.state === "CANCELLED") {
+      forgetBrowserAgentRun(clientId, run.runId)
       setState({ status: "cancelled", ...snapshot })
       setRunId(null)
       return
     }
     setState({ status: "running", ...snapshot })
-  }, [lang])
+  }, [clientId, lang])
 
   useEffect(() => {
     if (!runId) return
@@ -107,6 +117,7 @@ export default function BrowserAgentHost({
           return
         }
         if (error instanceof BrowserAgentApiError && error.status === 404) {
+          forgetBrowserAgentRun(clientId, runId)
           setState((current) => ({
             status: "failed",
             ...snapshotOf(current),
@@ -131,6 +142,7 @@ export default function BrowserAgentHost({
     cancelInFlight.current = false
     try {
       const started = await apiStartBrowserAgent(clientId, submittedIntent)
+      rememberBrowserAgentRun(clientId, started.runId)
       setRunId(started.runId)
       setState({ status: "running", steps: [], actionsUsed: 0, elapsedSeconds: 0 })
     } catch (error) {
@@ -180,6 +192,7 @@ export default function BrowserAgentHost({
     setState((current) => ({ ...snapshotOf(current), status: "running", cancelling: true }))
     try {
       await apiCancelBrowserAgentRun(clientId, activeRunId)
+      forgetBrowserAgentRun(clientId, activeRunId)
       setState((current) => ({ status: "cancelled", ...snapshotOf(current) }))
       setRunId(null)
     } catch (error) {

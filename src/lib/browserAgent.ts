@@ -71,6 +71,39 @@ export type BrowserAgentRun = {
 
 export type BrowserAgentStartRequest = { intent: string }
 
+const ACTIVE_RUN_PREFIX = "assuredia.browserAgent.activeRun."
+
+/** Remembers the active run for this tab so a reload can reattach to durable server state. */
+export function rememberBrowserAgentRun(clientId: number, runId: string) {
+  if (typeof window === "undefined") return
+  try {
+    window.sessionStorage.setItem(`${ACTIVE_RUN_PREFIX}${clientId}`, runId)
+  } catch {
+    // Storage can be unavailable (private mode/quota); polling still works within the page.
+  }
+}
+
+export function recallBrowserAgentRun(clientId: number): string | null {
+  if (typeof window === "undefined") return null
+  try {
+    return window.sessionStorage.getItem(`${ACTIVE_RUN_PREFIX}${clientId}`)
+  } catch {
+    return null
+  }
+}
+
+export function forgetBrowserAgentRun(clientId: number, runId?: string) {
+  if (typeof window === "undefined") return
+  try {
+    const key = `${ACTIVE_RUN_PREFIX}${clientId}`
+    if (runId === undefined || window.sessionStorage.getItem(key) === runId) {
+      window.sessionStorage.removeItem(key)
+    }
+  } catch {
+    // Nothing to clear when storage is unavailable.
+  }
+}
+
 export type BrowserAgentStartResponse = {
   runId: string
   state: "QUEUED"

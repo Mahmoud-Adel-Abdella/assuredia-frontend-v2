@@ -1,8 +1,9 @@
-import React, { useRef, useState } from "react"
+import React, { useMemo, useRef, useState } from "react"
 import { TestCreationWizard } from "./testcreation/TestCreationWizard"
 import { ManualEditorFlow } from "./testcreation/ManualEditorFlow"
 import { AiBuilderPage } from "./planner/AiBuilderPage"
 import type { JourneyType } from "../lib/testCreation"
+import { recallBrowserAgentRun } from "../lib/browserAgent"
 import BrowserAgentHost, { type BrowserAgentStartRequest } from "./browseragent/BrowserAgentHost"
 
 type CreateTestPageProps = {
@@ -28,6 +29,7 @@ export function CreateTestPage({
   const [manualRequestOpen, setManualRequestOpen] = useState(false)
   const [startRequest, setStartRequest] = useState<BrowserAgentStartRequest | null>(null)
   const startSequence = useRef(0)
+  const activeRunId = useMemo(() => recallBrowserAgentRun(clientId), [clientId])
 
   if (manualRequestOpen) {
     return (
@@ -56,12 +58,13 @@ export function CreateTestPage({
     )
   }
 
-  if (startRequest) {
+  if (startRequest || activeRunId) {
     return (
       <BrowserAgentHost
         clientId={clientId}
         onUnauthorized={onUnauthorized}
-        startRequest={startRequest}
+        startRequest={startRequest ?? undefined}
+        initialRunId={activeRunId}
       />
     )
   }
