@@ -255,7 +255,7 @@ const groups: NavGroup[] = [
       },
       {
         key: "create-test",
-        labelKey: "nav.createTest",
+        labelKey: "nav.browserAgent",
         icon: Icon.ai,
       },
     ],

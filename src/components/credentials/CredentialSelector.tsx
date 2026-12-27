@@ -44,6 +44,7 @@ export function CredentialSelector({
   onManage,
   loading = false,
   compact = true,
+  disabled = false,
 }: {
   /** Credentials from the frozen backend view; never secret material. */
   credentials: CredentialView[]
@@ -56,6 +57,8 @@ export function CredentialSelector({
   loading?: boolean
   /** Pill style (composer/footer contexts) vs full-width (manual editors). */
   compact?: boolean
+  /** Keeps the existing disabled control style without exposing credential actions. */
+  disabled?: boolean
 }) {
   const { t } = useLang()
   const [open, setOpen] = useState(false)
@@ -110,11 +113,15 @@ export function CredentialSelector({
     <div className={cx("relative", !compact && "w-full")} ref={ref}>
       <button
         ref={pillRef}
+        type="button"
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         className={cx(
           "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition-all border",
-          selected
+          disabled
+            ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-white/20"
+            : selected
             ? configured
               ? "border-emerald-300/60 bg-emerald-50 text-emerald-700 dark:border-emerald-700/40 dark:bg-emerald-900/20 dark:text-emerald-400"
               : "border-amber-300/60 bg-amber-50 text-amber-700 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-400"

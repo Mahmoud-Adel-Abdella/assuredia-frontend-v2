@@ -1,8 +1,9 @@
-import React, { useState } from "react"
+import React, { useRef, useState } from "react"
 import { TestCreationWizard } from "./testcreation/TestCreationWizard"
 import { ManualEditorFlow } from "./testcreation/ManualEditorFlow"
 import { AiBuilderPage } from "./planner/AiBuilderPage"
 import type { JourneyType } from "../lib/testCreation"
+import BrowserAgentHost, { type BrowserAgentStartRequest } from "./browseragent/BrowserAgentHost"
 
 type CreateTestPageProps = {
   clientId: number
@@ -14,14 +15,7 @@ type CreateTestPageProps = {
   onOpenSettingsCredentials?: () => void
 }
 
-/**
- * Create Test is intentionally an AI-first entry point (PR10C D-1): the
- * customer describes what they want to verify and the AI Test Builder chooses
- * which discovery capability to invoke internally. The bounded DiscoveryFlow
- * stays internal and is not a customer-selected method; the Browser Agent will
- * reuse this controlled discovery boundary rather than add an unrestricted
- * recorder flow.
- */
+/** The existing composer is the Browser Agent start screen. */
 export function CreateTestPage({
   clientId,
   onOpenDefinition,
@@ -32,6 +26,8 @@ export function CreateTestPage({
 }: CreateTestPageProps) {
   const [manualJourney, setManualJourney] = useState<JourneyType | null>(null)
   const [manualRequestOpen, setManualRequestOpen] = useState(false)
+  const [startRequest, setStartRequest] = useState<BrowserAgentStartRequest | null>(null)
+  const startSequence = useRef(0)
 
   if (manualRequestOpen) {
     return (
@@ -60,6 +56,16 @@ export function CreateTestPage({
     )
   }
 
+  if (startRequest) {
+    return (
+      <BrowserAgentHost
+        clientId={clientId}
+        onUnauthorized={onUnauthorized}
+        startRequest={startRequest}
+      />
+    )
+  }
+
   return (
     <AiBuilderPage
       clientId={clientId}
@@ -70,6 +76,10 @@ export function CreateTestPage({
       onOpenSettingsCredentials={onOpenSettingsCredentials}
       onOpenManualEditor={setManualJourney}
       onOpenManualRequest={() => setManualRequestOpen(true)}
+      onStartBrowserAgent={(intent) => {
+        startSequence.current += 1
+        setStartRequest({ id: startSequence.current, intent })
+      }}
     />
   )
 }

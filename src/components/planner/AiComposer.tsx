@@ -89,6 +89,8 @@ export function Composer({
   onManageCredentials,
   onBuild,
   building,
+  disabledTypes = [],
+  credentialDisabled = false,
 }: {
   testType: ComposerTestType
   setTestType: (t: ComposerTestType) => void
@@ -104,6 +106,8 @@ export function Composer({
   onManageCredentials: () => void
   onBuild: () => void
   building?: boolean
+  disabledTypes?: readonly ComposerTestType[]
+  credentialDisabled?: boolean
 }) {
   const { t } = useLang()
   const MIN_INTENT_LENGTH = 11
@@ -169,6 +173,7 @@ export function Composer({
             onSelect={onSelectCredential}
             onManage={onManageCredentials}
             loading={credentialsLoading}
+            disabled={credentialDisabled}
           />
         </div>
 
@@ -179,15 +184,22 @@ export function Composer({
         >
           {COMPOSER_TYPES.map((type) => {
             const active = testType === type
+            const disabled = disabledTypes.includes(type)
             return (
               <button
                 key={type}
+                type="button"
                 role="radio"
                 aria-checked={active}
-                onClick={() => setTestType(type)}
+                disabled={disabled}
+                onClick={() => {
+                  if (!disabled) setTestType(type)
+                }}
                 className={cx(
                   "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-all duration-150",
-                  active
+                  disabled
+                    ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-white/[0.08] dark:bg-white/5 dark:text-white/20"
+                    : active
                     ? "border-brand-400/60 bg-brand-50/90 text-brand-300 dark:border-brand-400/50 dark:bg-brand-500/10 dark:text-brand-400"
                     : "border-slate-200/80 bg-slate-50/80 text-slate-500 hover:border-brand-200 hover:bg-brand-50/50 hover:text-brand-400 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white/35 dark:hover:border-white/15 dark:hover:bg-white/[0.06] dark:hover:text-white/60",
                 )}
@@ -223,11 +235,17 @@ export function Composer({
 export function Suggestions({
   testType,
   onSelect,
+  safeOnly = false,
 }: {
   testType: ComposerTestType
   onSelect: (text: string) => void
+  safeOnly?: boolean
 }) {
   const { t } = useLang()
+  const suggestions = safeOnly
+    ? testType === "UI" ? ["Test product search and filters"] : []
+    : COMPOSER_SUGGESTIONS[testType]
+  if (!suggestions.length) return null
   return (
     <div>
       <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-white/30">
@@ -236,7 +254,7 @@ export function Suggestions({
       <div className="relative">
         <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-[var(--color-background)] to-transparent sm:hidden" />
         <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {COMPOSER_SUGGESTIONS[testType].map((chip) => (
+          {suggestions.map((chip) => (
             <button
               key={chip}
               onClick={() => onSelect(chip)}

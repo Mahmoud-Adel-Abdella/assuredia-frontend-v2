@@ -3800,6 +3800,7 @@ const dict: Record<string, Entry> = {
   "nav.draftsReviews": { en: "Drafts & Reviews", ar: "المسودات والمراجعات" },
   "nav.testRequests": { en: "Test Requests", ar: "طلبات الاختبار" },
   "nav.createTest": { en: "Create Test", ar: "إنشاء اختبار" },
+  "nav.browserAgent": { en: "Browser Agent", ar: "وكيل المتصفح" },
   "nav.liveRuns": { en: "Live Runs", ar: "تشغيل مباشر" },
   "nav.scheduledRuns": { en: "Scheduled Runs", ar: "تشغيل مجدول" },
   "nav.history": { en: "History", ar: "السجل" },

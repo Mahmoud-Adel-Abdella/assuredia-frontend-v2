@@ -105,6 +105,7 @@ export function AiBuilderPage({
   onOpenSettingsCredentials = () => {},
   onOpenManualEditor,
   onOpenManualRequest,
+  onStartBrowserAgent,
 }: {
   /** Opens the hidden-by-default manual capability picker. */
   onOpenManualEditor?: (journey: "UI" | "API") => void
@@ -117,8 +118,11 @@ export function AiBuilderPage({
   onUnauthorized: () => void
   /** "Set up in Settings" CTA from the credential selector (PR10C.5 Phase 2). */
   onOpenSettingsCredentials?: () => void
+  /** When provided, the composer starts Browser Agent instead of the legacy planner. */
+  onStartBrowserAgent?: (intent: string) => void
 }) {
   const { t } = useLang()
+  const browserAgentMode = onStartBrowserAgent != null
   const [phase, setPhase] = useState<Phase>("idle")
   const [composerType, setComposerType] = useState<ComposerTestType>("UI")
   const [intent, setIntent] = useState("")
@@ -126,7 +130,7 @@ export function AiBuilderPage({
   // replacing the pre-018 `credentialId = clientId` alias.
   const [selectedCredentialId, setSelectedCredentialId] = useState<number | null>(null)
   const [credentials, setCredentials] = useState<CredentialView[]>([])
-  const [credentialsLoaded, setCredentialsLoaded] = useState(false)
+  const [credentialsLoaded, setCredentialsLoaded] = useState(browserAgentMode)
   const [origin, setOrigin] = useState<string | null | undefined>(undefined)
   const [livePlanId, setLivePlanId] = useState<string | null>(null)
   const [plan, setPlan] = useState<TestPlan | null>(null)
@@ -207,16 +211,18 @@ export function AiBuilderPage({
         }
         setOrigin(null)
       })
-    const cancelCredentials = refreshCredentials()
-    const onFocus = () => refreshCredentials()
-    window.addEventListener("focus", onFocus)
+    const cancelCredentials = browserAgentMode ? () => {} : refreshCredentials()
+    const onFocus = () => {
+      if (!browserAgentMode) refreshCredentials()
+    }
+    if (!browserAgentMode) window.addEventListener("focus", onFocus)
     return () => {
       cancelled = true
       cancelCredentials()
-      window.removeEventListener("focus", onFocus)
+      if (!browserAgentMode) window.removeEventListener("focus", onFocus)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId, refreshCredentials])
+  }, [browserAgentMode, clientId, refreshCredentials])
 
   useEffect(() => {
     abortRef.current?.abort()
@@ -237,6 +243,10 @@ export function AiBuilderPage({
     if (busy) return
     abortRef.current?.abort()
     clearTimers()
+    if (onStartBrowserAgent) {
+      onStartBrowserAgent(nextIntent.trim())
+      return
+    }
     // No target origin configured → preflight state for every test type.
     // Backend Check and End-to-End need the client's base_url too: it is
     // where backend discovery probes the API spec (PR10D.5 D-7).
@@ -526,7 +536,7 @@ export function AiBuilderPage({
           <div className="mb-1.5 flex items-center gap-1.5">
             <IconSparkle className="h-3.5 w-3.5 text-brand-400" />
             <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-400">
-              {t("pr10c.page.eyebrow")}
+              {browserAgentMode ? t("nav.browserAgent") : t("pr10c.page.eyebrow")}
             </span>
           </div>
           <h1 className="text-[32px] font-bold leading-[1.1] text-slate-900 dark:text-white">
@@ -559,11 +569,14 @@ export function AiBuilderPage({
                 }}
                 onBuild={() => startBuild(intent)}
                 building={busy}
+                disabledTypes={browserAgentMode ? ["API", "MIXED"] : []}
+                credentialDisabled={browserAgentMode}
               />
               <div className="mt-10">
                 <Suggestions
                   testType={composerType}
                   onSelect={(text) => setIntent(text)}
+                  safeOnly={browserAgentMode}
                 />
               </div>
               <p className="mt-5 flex items-center gap-1.5 text-[12px] text-slate-400/80 dark:text-white/20">
